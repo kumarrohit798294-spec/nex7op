@@ -1444,6 +1444,31 @@ setInterval(() => {
           if (b && b.id != null) betMap.set(b.id, b);
         });
         merged.activeBets = Array.from(betMap.values()).sort((a, b) => (b.id || 0) - (a.id || 0));
+      const userMap = new Map();
+      [...(localDb.users || []), ...(remoteData.users || [])].forEach((u) => {
+        if (!u || !u.phone) return;
+        const prev = userMap.get(u.phone);
+        if (!prev) {
+          userMap.set(u.phone, u);
+          return;
+        }
+        const prevTime = Date.parse(prev.lastLogin || 0) || 0;
+        const nextTime = Date.parse(u.lastLogin || 0) || 0;
+        const newer = nextTime >= prevTime ? u : prev;
+        const older = nextTime >= prevTime ? prev : u;
+        userMap.set(u.phone, {
+          ...older,
+          ...newer,
+          balance: Math.max(Number(prev.balance || 0), Number(u.balance || 0)),
+          vipExp: Math.max(Number(prev.vipExp || 0), Number(u.vipExp || 0)),
+          txs: (newer.txs && newer.txs.length) ? newer.txs : (older.txs || [])
+        });
+      });
+      if (userMap.size > 0) {
+        merged.users = Array.from(userMap.values());
+      } else if (Array.isArray(localDb.users) && localDb.users.length > 0) {
+        merged.users = localDb.users;
+      }
       if (localDb.roundCounters && remoteData.roundCounters) {
         const rc = { ...remoteData.roundCounters };
         Object.keys(localDb.roundCounters).forEach(k => {
