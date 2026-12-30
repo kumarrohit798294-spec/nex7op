@@ -244,11 +244,11 @@
           <div class="strategy-grid">
             <button class="strat-btn active" id="stratAutoBtn" data-strat="AUTO_MIN_PAYOUT">
               <div style="font-weight:800; font-size:13px;">🤖 Automatic (High Bet Loses)</div>
-              <div style="font-size:11px; color:#94a3b8; margin-top:3px;">Jis option par zyada paisa laga hai wo automatic haar jayega.</div>
+              <div style="font-size:11px; color:#94a3b8; margin-top:3px;">The option with the highest bet amount loses automatically.</div>
             </button>
             <button class="strat-btn" id="stratCustomBtn" data-strat="CUSTOM">
               <div style="font-weight:800; font-size:13px;">🎛️ Custom Winner Decision</div>
-              <div style="font-size:11px; color:#94a3b8; margin-top:3px;">Neeche se jo Color, Big/Small ya Number choose karoge wahi win hoga.</div>
+              <div style="font-size:11px; color:#94a3b8; margin-top:3px;">Whichever Color, Big/Small, or Number you choose below will win.</div>
             </button>
           </div>
 
@@ -394,6 +394,23 @@
               <tbody id="allUsersTable"></tbody>
             </table>
           </div>
+        </div>
+
+        
+        <!-- DEPOSIT BONUS SLAB CONTROLLER -->
+        <div class="panel-card" style="border-color:#10b981;">
+          <div class="panel-title"><span>🎁 Deposit Bonus Slab Controller</span></div>
+          <div class="form-row">
+            <div class="fg">
+              <label>Min Deposit Slab (₹)</label>
+              <input type="number" id="editDepBonusMin" class="fc" value="100" min="1" />
+            </div>
+            <div class="fg">
+              <label>Bonus Amount on Slab (₹)</label>
+              <input type="number" id="editDepBonusAmt" class="fc" value="25" min="0" />
+            </div>
+          </div>
+          <button class="btn-save" style="width:100%;" id="saveDepBonusSlabBtn">💾 Save Deposit Bonus Slab</button>
         </div>
 
         <!-- DAILY BONUS & REFER COMMISSION CONTROLLER -->
@@ -846,7 +863,7 @@ function refreshAdminDashboard() {
   const now = Date.now();
   let onlineCount = 0;
   Object.values(db.onlinePlayers || {}).forEach(p => {
-    if (now - p.lastSeen < 12000) onlineCount++;
+    if (now - p.lastSeen < 35000) onlineCount++;
   });
   document.getElementById("kpiOnlineCount").textContent = String(onlineCount);
 
@@ -1016,7 +1033,7 @@ function refreshAdminDashboard() {
   const betsTbody = document.getElementById("liveBetsTable");
   betsTbody.innerHTML = (db.activeBets || []).length ? db.activeBets.slice(0, 20).map(b =>
     `<tr><td><b>${b.userName}</b></td><td>${b.phone}</td><td>${b.mode}</td><td><span style="color:#fbbf24;font-weight:700;">${b.type}: ${b.value}</span></td><td style="color:#34d399;font-weight:800;">₹${b.amount}</td></tr>`
-  ).join("") : `<tr><td colspan="5" style="color:#94a3b8;">Koi active bet nahi hai</td></tr>`;
+  ).join("") : `<tr><td colspan="5" style="color:#94a3b8;">No active bets right now</td></tr>`;
 
   const ticketTbody = document.getElementById("supportTicketsTable");
   const tickets = db.supportTickets || [];
@@ -1060,7 +1077,7 @@ function refreshAdminDashboard() {
         </td>
       </tr>
     `;
-  }).join("") : `<tr><td colspan="3" style="color:#94a3b8;">Abhi koi user register nahi hua</td></tr>`;
+  }).join("") : `<tr><td colspan="3" style="color:#94a3b8;">No users registered yet</td></tr>`;
 }
 
 window.toggleAdminSectionMore = function(sec) {
@@ -1328,6 +1345,19 @@ window.addEventListener("storage", (e) => {
   if (e.key === STORAGE_KEY) refreshAdminDashboard();
 });
 
+
+document.getElementById("saveDepBonusSlabBtn")?.addEventListener("click", () => {
+  const db = loadPlatform();
+  const minSlab = parseFloat(document.getElementById("editDepBonusMin").value);
+  const bonusAmt = parseFloat(document.getElementById("editDepBonusAmt").value);
+  db.settings.depositBonusSlab = {
+    minDeposit: isNaN(minSlab) ? 100 : minSlab,
+    bonusAmount: isNaN(bonusAmt) ? 25 : bonusAmt
+  };
+  savePlatform(db);
+  toast("✅ Deposit Bonus Slab Saved!");
+});
+
 setInterval(() => {
   document.getElementById("adminClock").textContent = new Date().toLocaleTimeString();
   if (!document.getElementById("adminDashboard").classList.contains("hidden")) {
@@ -1414,9 +1444,24 @@ setInterval(() => {
           if (b && b.id != null) betMap.set(b.id, b);
         });
         merged.activeBets = Array.from(betMap.values()).sort((a, b) => (b.id || 0) - (a.id || 0));
-        if (localDb.roundCounters && remoteData.roundCounters) {
-          merged.roundCounters = { ...localDb.roundCounters, ...remoteData.roundCounters };
-        }
+      if (localDb.roundCounters && remoteData.roundCounters) {
+        const rc = { ...remoteData.roundCounters };
+        Object.keys(localDb.roundCounters).forEach(k => {
+          rc[k] = Math.max(Number(localDb.roundCounters[k] || 0), Number(rc[k] || 0));
+        });
+        merged.roundCounters = rc;
+      }
+      if (localDb.history && remoteData.history) {
+        const hMerged = { ...remoteData.history };
+        Object.keys(localDb.history).forEach(k => {
+          const map = new Map();
+          [...(remoteData.history[k] || []), ...(localDb.history[k] || [])].forEach(it => {
+            if (it && it.period) map.set(it.period, it);
+          });
+          hMerged[k] = Array.from(map.values()).sort((a, b) => String(b.period).localeCompare(String(a.period))).slice(0, 500);
+        });
+        merged.history = hMerged;
+      }
         localStorage.setItem(LOCAL_KEY, JSON.stringify(merged));
         if (typeof refreshAdminDashboard === "function") refreshAdminDashboard();
       } finally {

@@ -1187,6 +1187,11 @@
         <div style="font-size:26px; font-weight:800; margin-top:4px;">₹<span id="depPageBal">0.00</span></div>
       </div>
 
+      
+      <div id="depBonusSlabBanner" style="margin:0 14px 12px; background:#ecfdf5; border:1.5px solid #10b981; color:#065f46; border-radius:14px; padding:10px 14px; font-size:12.5px; font-weight:800; text-align:center;">
+        🎁 Deposit ₹<span id="depSlabMinText">100</span> & get ₹<span id="depSlabBonusText">25</span> Bonus!
+      </div>
+
       <div id="depStep1Box" class="page-section" style="padding-top:0;">
         <div class="card">
           <div class="page-title" style="font-size:15px;">1. Select Payment Method (UPI)</div>
@@ -2442,6 +2447,13 @@ function renderUI() {
   document.getElementById("depositUpiText").textContent = s.upiId;
   document.getElementById("depMinLabel").textContent = s.minDeposit ?? 100;
   document.getElementById("withMinLabel").textContent = s.minWithdraw ?? 110;
+  
+  const slab = s.depositBonusSlab || { minDeposit: 100, bonusAmount: 25 };
+  const minEl = document.getElementById("depSlabMinText");
+  const bonEl = document.getElementById("depSlabBonusText");
+  if (minEl) minEl.textContent = String(slab.minDeposit ?? 100);
+  if (bonEl) bonEl.textContent = String(slab.bonusAmount ?? 25);
+
   const bonusBadge = document.getElementById("regBonusBadge");
   if (bonusBadge) bonusBadge.textContent = s.joiningBonus ?? 100;
 
@@ -2541,8 +2553,14 @@ function renderModeHistory(db) {
   document.getElementById("currentModeLabel").textContent = modeNames[activeMode];
 
   const hist = db.history[activeMode] || [];
+  const durs = { "30s": 30, "1m": 60, "3m": 180, "5m": 300 };
+  const bases = { "30s": 51202, "1m": 20501, "3m": 30501, "5m": 40501 };
+  const anchorEpoch = 1764384000;
+  const liveSeq = bases[activeMode] + Math.max(0, Math.floor((Math.floor(Date.now() / 1000) - anchorEpoch) / durs[activeMode]));
+  if (!db.roundCounters) db.roundCounters = {};
+  if ((db.roundCounters[activeMode] || 0) < liveSeq) db.roundCounters[activeMode] = liveSeq;
   const prefix = { "30s": "202611291000", "1m": "202611292000", "3m": "202611293000", "5m": "202611294000" }[activeMode];
-  document.getElementById("periodIdText").textContent = prefix + String(db.roundCounters[activeMode] || 1).padStart(5, "0");
+  document.getElementById("periodIdText").textContent = prefix + String(db.roundCounters[activeMode]).padStart(5, "0");
 
   const recentRow = document.getElementById("recentBallsRow");
   recentRow.innerHTML = hist.slice(0, 5).map(item => `<div class="mini-ball ${getBallClass(item.num)}">${item.num}</div>`).join("");
@@ -2702,8 +2720,10 @@ function settleRound(mode) {
   renderUI();
 
   if (mode === activeMode && (currentUserWonAmt > 0 || currentUserLostAmt > 0)) {
-    if (currentUserWonAmt > 0) openRoundPopup(true, currentUserWonAmt, period, winNum);
-    else openRoundPopup(false, currentUserLostAmt, period, winNum);
+    setTimeout(() => {
+      if (currentUserWonAmt > 0) openRoundPopup(true, currentUserWonAmt, period, winNum);
+      else openRoundPopup(false, currentUserLostAmt, period, winNum);
+    }, 250);
   }
 }
 
@@ -3381,10 +3401,10 @@ document.addEventListener("click", (e) => {
     const user = getUser(db);
     if (!user) return;
     const todayStr = new Date().toDateString();
-    if (user.lastInterestClaimDate === todayStr) { showToast("Aaj ka daily interest already credit ho chuka hai!"); return; }
+    if (user.lastInterestClaimDate === todayStr) { showToast("Today's daily interest has already been credited!"); return; }
     const rate = Number(db.settings.dailyInterestPct ?? 1);
     const interestAmt = +(Math.max(0, user.balance || 0) * (rate / 100)).toFixed(2);
-    if (interestAmt <= 0) { showToast("Wallet balance ₹0 hai, interest nahi mila."); return; }
+    if (interestAmt <= 0) { showToast("Wallet balance is ₹0, no interest credited."); return; }
     user.lastInterestClaimDate = todayStr;
     user.balance = +(user.balance + interestAmt).toFixed(2);
     user.totalInterestEarned = +((user.totalInterestEarned || 0) + interestAmt).toFixed(2);
@@ -3537,7 +3557,22 @@ tickLoop();
       });
       merged.activeBets = Array.from(betMap.values()).sort((a, b) => (b.id || 0) - (a.id || 0));
       if (localDb.roundCounters && remoteData.roundCounters) {
-        merged.roundCounters = { ...localDb.roundCounters, ...remoteData.roundCounters };
+        const rc = { ...remoteData.roundCounters };
+        Object.keys(localDb.roundCounters).forEach(k => {
+          rc[k] = Math.max(Number(localDb.roundCounters[k] || 0), Number(rc[k] || 0));
+        });
+        merged.roundCounters = rc;
+      }
+      if (localDb.history && remoteData.history) {
+        const hMerged = { ...remoteData.history };
+        Object.keys(localDb.history).forEach(k => {
+          const map = new Map();
+          [...(remoteData.history[k] || []), ...(localDb.history[k] || [])].forEach(it => {
+            if (it && it.period) map.set(it.period, it);
+          });
+          hMerged[k] = Array.from(map.values()).sort((a, b) => String(b.period).localeCompare(String(a.period))).slice(0, 500);
+        });
+        merged.history = hMerged;
       }
       localStorage.setItem(LOCAL_KEY, JSON.stringify(merged));
       if (typeof renderUI === "function") renderUI();
